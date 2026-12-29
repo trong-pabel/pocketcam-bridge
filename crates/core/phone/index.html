@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="format-detection" content="telephone=no">
+<title>PocketCam Bridge</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>PocketCam Bridge</h1>
+  <p id="status" role="status" data-state="off">Not connected</p>
+</header>
+
+<main>
+  <section id="welcome">
+    <h2>Use this phone with your PC</h2>
+    <p id="welcome-text">Tap Connect, then choose Allow on the PC.</p>
+    <button id="connect" class="primary">Connect</button>
+  </section>
+
+  <div id="controls" hidden>
+    <p id="notice" role="alert" hidden></p>
+
+    <section>
+      <label class="switch"><span><b>Camera</b><small id="cam-info">Off</small></span><input type="checkbox" role="switch" id="cam"></label>
+      <div id="cam-panel" hidden>
+        <div id="stage"><video id="preview" muted playsinline autoplay></video></div>
+        <div class="row">
+          <button id="flip">Switch camera</button>
+          <button id="torch" aria-pressed="false" hidden>Light</button>
+        </div>
+        <div class="row" id="zoom" role="group" aria-label="Zoom" hidden></div>
+        <label class="field"><span>Resolution</span>
+          <select id="preset">
+            <option value="480p">480p</option>
+            <option value="720p" selected>720p, 30 fps</option>
+            <option value="720p60">720p, 60 fps</option>
+            <option value="1080p">1080p, 30 fps</option>
+            <option value="4k">4K, if this phone can</option>
+          </select></label>
+      </div>
+    </section>
+
+    <section>
+      <label class="switch"><span><b>Microphone</b><small id="mic-info">Off</small></span><input type="checkbox" role="switch" id="mic"></label>
+      <div id="mic-panel" hidden>
+        <meter id="mic-level" min="0" max="1" value="0" aria-label="Microphone level"></meter>
+        <button id="mic-mute" aria-pressed="false">Mute microphone</button>
+      </div>
+    </section>
+
+    <section>
+      <label class="switch"><span><b>PC audio</b><small id="listen-info">Off</small></span><input type="checkbox" role="switch" id="listen"></label>
+      <button id="start-listening" class="primary" hidden>Start listening</button>
+      <div id="listen-panel" hidden>
+        <label class="field"><span>Volume</span><input type="range" id="volume" min="0" max="1" step="0.01" value="1"></label>
+        <button id="listen-mute" aria-pressed="false">Mute PC audio</button>
+        <p class="hint">With the microphone on too, use headphones so the other side does not hear an echo.</p>
+      </div>
+    </section>
+
+    <button id="disconnect">Disconnect</button>
+    <p class="hint">Keep this page open and the screen unlocked. Safari stops the camera when you switch apps or lock the phone.</p>
+  </div>
+</main>
+<audio id="speaker" autoplay playsinline></audio>
+<script type="module" src="app.js"></script>
+</body>
+</html>

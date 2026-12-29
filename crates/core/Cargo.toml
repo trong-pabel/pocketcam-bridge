@@ -1,0 +1,40 @@
+[package]
+name = "replay-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+replay-vcam = { path = "../vcam" }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+axum-server = { version = "0.9", features = ["tls-rustls-ring"] }
+base64 = "0.22"
+bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+getrandom = "0.3"
+hyper-util = { version = "0.1", features = ["tokio"] }
+opus = "0.4"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+rcgen = "0.14"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+socket2 = "0.6"
+str0m = { version = "0.26", default-features = false, features = ["wincrypto"] }
+subtle = "2"
+time = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+tracing = "0.1"
+
+[dependencies.windows]
+version = "0.62"
+features = [
+  "Win32_Devices_FunctionDiscovery", "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dxgi_Common", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Media_MediaFoundation",
+  "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock",
+  "Win32_Security", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_ProcessStatus", "Win32_System_Registry",
+  "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem",
+]
+
+[dev-dependencies]
+tracing-subscriber = "0.3"

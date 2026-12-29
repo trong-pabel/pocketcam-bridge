@@ -1,0 +1,17 @@
+[package]
+name = "pocketcam-bridge"
+description = "iPhone camera and microphone for Windows, and PC audio on the iPhone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+replay-core = { path = "../crates/core" }
+serde_json = "1"
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2"
+tracing = "0.1"
+tracing-subscriber = "0.3"
