@@ -6,7 +6,7 @@
 using namespace omnicam;
 
 struct RvStats {
-    int32_t running, width, height, consumers;
+    int32_t running, width, height, consumers, placeholder, reserved;
     uint64_t sent, repeated, dropped, convert_us, convert_n;
 };
 
@@ -80,7 +80,7 @@ size_t rv_take_preview(Pipeline* p, uint8_t* rgba, size_t cap, int32_t* w, int32
 
 void rv_stats(Pipeline* p, RvStats* out) {
     const PipelineStats s = p->stats();
-    *out = {s.running, s.width, s.height, s.consumers, s.framesSent, s.framesRepeated, s.framesDropped, s.convertUs, s.convertN};
+    *out = {s.running, s.width, s.height, s.consumers, s.placeholder, 0, s.framesSent, s.framesRepeated, s.framesDropped, s.convertUs, s.convertN};
 }
 
 } // extern "C"

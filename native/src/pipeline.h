@@ -43,6 +43,7 @@ struct Transform {
 
 struct PipelineStats {
     bool running = false;
+    bool placeholder = false;
     int width = 0;
     int height = 0;
     int fps = 0;
@@ -112,7 +113,7 @@ private:
     std::vector<uint8_t> placeholder_; // output format and size, worker-rendered (guarded by mtx_)
     bool placeholderSet_ = false;
     bool usePlaceholder_ = true;
-    bool holdLastFrame_ = true;
+    bool holdLastFrame_ = false; // true: hold it for ever
     Transform transform_;
     std::chrono::steady_clock::time_point lastPushAt_{};
 

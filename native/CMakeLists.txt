@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(REPLAY_FILTER "Build the DirectShow filter DLL and its test tools" OFF)
-set(REPLAY_VERSION "0.1.0" CACHE STRING "Version stamped on the filter DLL")
+set(REPLAY_VERSION "0.1.1")
 
 set(SOFTCAM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/softcam/src")
 set(LIBYUV_DIR  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libyuv")

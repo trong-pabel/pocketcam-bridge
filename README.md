@@ -7,7 +7,7 @@ on their own or together. The iPhone needs no app, only Safari. Everything stays
 - **iPhone microphone** reaches other apps through VB-CABLE, a free driver you install separately.
 - **PC audio** plays on the iPhone, with low latency or with a larger buffer for poor Wi-Fi.
 
-Status: version 0.1.0. Tested on Windows 11 with a browser standing in for the phone. The camera has reached
+Status: version 0.1.1. Tested on Windows 11 with a browser standing in for the phone. The camera has reached
 Zoom from a real iPhone (iOS 18); **most iPhone tests and all of Windows 10 are still open.** [TEST_REPORT.md](TEST_REPORT.md) lists what was and was not tested.
 
 ## Install

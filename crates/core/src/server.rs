@@ -182,7 +182,7 @@ impl SplitChecked for Bytes {
 struct Stay(Arc<Engine>, u64);
 impl Drop for Stay {
     fn drop(&mut self) {
-        self.0.detach(self.1);
+        self.0.detach(self.1, false);
     }
 }
 
@@ -246,7 +246,7 @@ async fn up(State(engine): State<Arc<Engine>>, ConnectInfo(peer): ConnectInfo<So
                 }
             }
             "pong" => engine.socket_rtt(engine.clock_ms().saturating_sub(v["at"].as_u64().unwrap_or(0))),
-            "bye" => engine.detach(id),
+            "bye" => engine.detach(id, true),
             _ => engine.phone_says(id, v).await,
         }
     }

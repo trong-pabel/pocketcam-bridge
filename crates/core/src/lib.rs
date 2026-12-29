@@ -119,6 +119,10 @@ pub struct Engine {
     rtt_us: AtomicU32,
     loss_ppm: AtomicU32,
     rejected: Mutex<Option<(String, Instant)>>,
+    /// Lines the phone may add to the log.
+    phone_log: Mutex<Budget>,
+    /// What was last logged about the camera output: an app reads it, it shows the placeholder.
+    output_seen: Mutex<(bool, bool)>,
     rates: Mutex<Rates>,
     stopping: AtomicBool,
     born: Instant,
@@ -187,6 +191,8 @@ impl Engine {
             rtt_us: AtomicU32::new(0),
             loss_ppm: AtomicU32::new(0),
             rejected: Mutex::default(),
+            phone_log: Mutex::new(Budget::new(60, Duration::from_secs(60))),
+            output_seen: Mutex::new((false, true)),
             rates: Mutex::new(Rates { at: now, totals: [0; 4], fps: 0.0, video_kbps: 0.0, mic_kbps: 0.0, audio_kbps: 0.0, usage: sys::Usage::new(), cpu: 0.0, ram_mb: 0.0 }),
             stopping: AtomicBool::new(false),
             born: now,
@@ -236,6 +242,7 @@ impl Engine {
     pub fn update_settings(&self, patch: Value) -> Result<Settings, String> {
         let old = self.settings();
         let mut v = serde_json::to_value(&old).map_err(|e| e.to_string())?;
+        let before = v.clone();
         let (Some(v_map), Value::Object(p)) = (v.as_object_mut(), patch) else { return Err("not an object".into()) };
         for (k, val) in p {
             if k == "muted_device" || !v_map.contains_key(&k) {
@@ -244,16 +251,24 @@ impl Engine {
             v_map.insert(k, val);
         }
         let new = serde_json::from_value::<Settings>(v).map_err(|e| e.to_string())?.sanitized();
+        if new == old {
+            return Ok(new);
+        }
+        let after = serde_json::to_value(&new).map_err(|e| e.to_string())?;
+        let changed: Vec<_> = after.as_object().into_iter().flatten().filter(|(k, v)| before[k.as_str()] != **v).map(|(k, _)| k.as_str()).collect();
+        tracing::info!("settings: changed {}", changed.join(", "));
         *self.settings.write().unwrap() = new.clone();
         new.save(&self.dir.join("settings.json"));
         self.apply_live_settings();
         if !new.camera_enabled && old.camera_enabled {
-            self.video.stop();
+            self.video.stop(true);
             self.command(json!({ "camera": false }));
         }
-        self.apply_output(true);
+        // An app that reads the camera loses it when the size changes: only for the settings that are about its shape.
+        let shape = |s: &Settings| (s.camera_enabled, s.output.clone(), s.orientation.clone(), s.output_fps);
+        self.apply_output(shape(&new) != shape(&old));
         if new.hardware_decode != old.hardware_decode {
-            self.video.stop(); // the next frame starts the other decoder
+            self.video.stop(false); // the next frame starts the other decoder
         }
         if new.mic_device != old.mic_device && self.mic.lock().unwrap().is_some() {
             self.start_mic();
@@ -299,8 +314,14 @@ impl Engine {
             return;
         }
         let r = self.camera.start(w, h, s.output_fps);
+        let mut error = self.camera_error.lock().unwrap();
+        match &r {
+            Ok(()) => tracing::info!("camera output: {w}x{h} at {} fps, was {:?}, {}", s.output_fps, *out, if force { "by a setting" } else { "to fit the phone" }),
+            Err(e) if error.as_ref() != Some(e) => tracing::warn!("camera output: {e}"), // tried again every second
+            Err(_) => {}
+        }
         *out = r.is_ok().then_some(want);
-        *self.camera_error.lock().unwrap() = r.err();
+        *error = r.err();
     }
 
     // --- pairing ------------------------------------------------------------------------------
@@ -345,7 +366,7 @@ impl Engine {
             p.id
         });
         if let Some(id) = id {
-            self.detach(id);
+            self.detach(id, true);
         }
     }
 
@@ -368,25 +389,26 @@ impl Engine {
             camera: false, mic: false, listen: None, info: Default::default(), idle: false,
         });
         if old.is_some() {
-            self.stop_media();
+            self.stop_media(false);
         }
         self.tell_settings();
         id
     }
 
-    pub(crate) fn detach(&self, id: u64) {
+    /// `hide`: someone chose to end it, so apps must not go on showing the last picture.
+    pub(crate) fn detach(&self, id: u64, hide: bool) {
         let gone = {
             let mut p = self.peer.lock().unwrap();
             if p.as_ref().is_some_and(|p| p.id == id) { p.take() } else { None }
         };
         if gone.is_some() {
             tracing::info!("phone disconnected");
-            self.stop_media();
+            self.stop_media(hide);
         }
     }
 
-    fn stop_media(&self) {
-        self.video.stop();
+    fn stop_media(&self, hide: bool) {
+        self.video.stop(hide);
         *self.mic.lock().unwrap() = None;
         *self.pc.lock().unwrap() = None;
         self.rtt_us.store(0, Relaxed);
@@ -468,7 +490,7 @@ impl Engine {
                     was
                 }) else { return };
                 if was_camera && !camera {
-                    self.video.stop();
+                    self.video.stop(true);
                 }
                 if camera && !was_camera {
                     *self.watched.lock().unwrap() = Instant::now();
@@ -493,6 +515,14 @@ impl Engine {
             "volume" => {
                 if let Some(x) = v["v"].as_f64() {
                     *self.pc_shared.phone_volume.lock().unwrap() = x.clamp(0.0, 1.0) as f32;
+                }
+            }
+            "log" => {
+                let ip = self.with_peer(id, |p| p.ip);
+                if ip.is_some_and(|ip| self.phone_log.lock().unwrap().allow(ip, Instant::now())) {
+                    // One short line, whatever the phone sent.
+                    let text: String = v["text"].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(160).collect();
+                    tracing::info!("phone: {text} ({} ms ago)", v["ago"].as_u64().unwrap_or(0));
                 }
             }
             kind @ ("track" | "caps" | "stats" | "problem") => {
@@ -654,7 +684,7 @@ impl Engine {
             "rejected": self.rejected.lock().unwrap().as_ref().filter(|r| r.1.elapsed() < Duration::from_secs(20)).map(|r| &r.0),
             "camera": {
                 "registered": self.camera.registered(), "error": *self.camera_error.lock().unwrap(), "decode_error": *v.error.lock().unwrap(),
-                "in_use": cam.consumers > 0, "width": cam.width, "height": cam.height, "running": cam.running != 0,
+                "in_use": cam.consumers > 0, "width": cam.width, "height": cam.height, "running": cam.running != 0, "placeholder": cam.placeholder != 0,
                 "source_width": v.width.load(Relaxed), "source_height": v.height.load(Relaxed), "hardware": v.hardware.load(Relaxed),
                 "fps": rates.fps, "kbps": rates.video_kbps, "dropped": cam.dropped + v.skipped.load(Relaxed),
                 "convert_ms": if cam.convert_n > 0 { cam.convert_us as f64 / cam.convert_n as f64 / 1000.0 } else { 0.0 },
@@ -675,7 +705,7 @@ impl Engine {
         if let Some(p) = &*self.peer.lock().unwrap() {
             let _ = p.ctl.try_send(json!({ "t": "bye" }));
         }
-        self.stop_media();
+        self.stop_media(true);
         let _com = audio::Com::new();
         self.speakers("");
         self.camera.stop();
@@ -704,9 +734,20 @@ impl Engine {
         let silent = self.peer.lock().unwrap().as_ref().filter(|p| p.heard.elapsed() > SILENT_AFTER).map(|p| p.id);
         if let Some(id) = silent {
             tracing::info!("phone went silent");
-            self.detach(id);
+            self.detach(id, false);
         }
         self.apply_output(false);
+        {
+            let c = self.camera.stats();
+            let now = (c.consumers > 0, c.placeholder != 0);
+            let was = std::mem::replace(&mut *self.output_seen.lock().unwrap(), now);
+            if now.0 != was.0 {
+                tracing::info!("camera output: {}", if now.0 { "an app reads it" } else { "no app reads it" });
+            }
+            if now.1 != was.1 {
+                tracing::info!("camera output: {}", if now.1 { "no picture, showing the placeholder" } else { "showing the phone" });
+            }
+        }
         {
             let mut a = self.preview_asked.lock().unwrap();
             if a.is_some_and(|t| t.elapsed() > Duration::from_secs(2)) {

@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use replay_vcam::Camera;
 
@@ -12,10 +12,23 @@ use crate::decode::{H264Decoder, Mf};
 
 /// About a quarter second at 30 fps; a decoder further behind than this skips to a key frame.
 const QUEUE: usize = 8;
+/// A longer pause between pictures is worth a line in the log.
+const GAP: Duration = Duration::from_millis(700);
 
 struct Unit {
     data: Arc<[u8]>,
     key: bool,
+}
+
+struct Feed {
+    tx: SyncSender<Unit>,
+    /// Cleared to end the thread without showing what is still queued.
+    live: Arc<AtomicBool>,
+}
+impl Drop for Feed {
+    fn drop(&mut self) {
+        self.live.store(false, Relaxed);
+    }
 }
 
 #[derive(Default)]
@@ -35,7 +48,7 @@ pub struct VideoStats {
 pub struct VideoIn {
     camera: Arc<Camera>,
     pub stats: Arc<VideoStats>,
-    tx: Mutex<Option<SyncSender<Unit>>>,
+    tx: Mutex<Option<Feed>>,
 }
 
 impl VideoIn {
@@ -57,8 +70,8 @@ impl VideoIn {
             st.skipped.fetch_add(1, Relaxed);
             return;
         }
-        let sender = tx.get_or_insert_with(|| self.spawn(hardware));
-        match sender.try_send(Unit { data, key }) {
+        let feed = tx.get_or_insert_with(|| self.spawn(hardware));
+        match feed.tx.try_send(Unit { data, key }) {
             Ok(()) => {}
             Err(TrySendError::Full(_)) => {
                 st.skipped.fetch_add(1, Relaxed);
@@ -68,17 +81,21 @@ impl VideoIn {
         }
     }
 
-    /// Ends the decoder thread and frees the decoder.
-    pub fn stop(&self) {
+    /// Ends the decoder thread and frees the decoder. The last picture stays for a few seconds, for a phone that
+    /// comes right back; with `hide` it goes at once.
+    pub fn stop(&self, hide: bool) {
         *self.tx.lock().unwrap() = None;
         self.stats.width.store(0, Relaxed);
         self.stats.height.store(0, Relaxed);
-        self.camera.show_placeholder();
+        if hide {
+            self.camera.show_placeholder();
+        }
     }
 
-    fn spawn(&self, hardware: bool) -> SyncSender<Unit> {
+    fn spawn(&self, hardware: bool) -> Feed {
         let (tx, rx) = sync_channel::<Unit>(QUEUE);
-        let (cam, st) = (self.camera.clone(), self.stats.clone());
+        let live = Arc::new(AtomicBool::new(true));
+        let (cam, st, on) = (self.camera.clone(), self.stats.clone(), live.clone());
         std::thread::Builder::new()
             .name("video".into())
             .spawn(move || {
@@ -90,13 +107,23 @@ impl VideoIn {
                     *st.error.lock().unwrap() = None;
                     tracing::info!("video: decoder started, {}", if dec.hardware { "GPU" } else { "software" });
                     let mut wait_key = false;
+                    let mut last: Option<Instant> = None;
                     while let Ok(u) = rx.recv() {
+                        if !on.load(Relaxed) {
+                            break;
+                        }
                         if wait_key && !u.key {
                             continue;
                         }
                         wait_key = false;
                         let t = Instant::now();
                         let r = dec.decode(&u.data, |f| {
+                            if let Some(gap) = last.replace(t).map(|l| t - l).filter(|g| *g > GAP) {
+                                tracing::info!("video: pictures are back after {} ms", gap.as_millis());
+                            }
+                            if st.width.load(Relaxed) != f.width || st.height.load(Relaxed) != f.height {
+                                tracing::info!("video: the phone sends {}x{}", f.width, f.height);
+                            }
                             st.width.store(f.width, Relaxed);
                             st.height.store(f.height, Relaxed);
                             st.frames.fetch_add(1, Relaxed);
@@ -127,6 +154,6 @@ impl VideoIn {
                 }
             })
             .expect("threads can be started");
-        tx
+        Feed { tx, live }
     }
 }
