@@ -71,7 +71,11 @@ export async function phone(name, extra = []) {
   const b = await attach(port, p);
   // Keeps every peer connection where the checks can see it.
   await b.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
-    window.pcs = []; window.sockets = [];
+    window.pcs = []; window.sockets = []; window.opened = { video: 0, audio: 0, srcObject: 0 };
+    const media = navigator.mediaDevices, realOpen = media?.getUserMedia.bind(media);
+    if (media) media.getUserMedia = (c) => { for (const k of ['video', 'audio']) if (c[k]) opened[k]++; return realOpen(c); };
+    const src = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject');
+    Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', { ...src, set(v) { if (this.id === 'preview') opened.srcObject++; src.set.call(this, v); } });
     const realFetch = window.fetch;
     window.fetch = (u, o) => {
       if (u !== '/api/down') return realFetch(u, o);

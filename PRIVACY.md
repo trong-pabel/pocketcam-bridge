@@ -3,7 +3,7 @@
 PocketCam Bridge has no accounts, telemetry, advertising, crash uploads or update checks. Picture and sound go straight between the
 phone and the PC, are never stored, and never leave your network.
 
-**Stored on the PC**, in `%LOCALAPPDATA%\local.pocketcam-bridge`: settings, this PC's certificate and key, a log of technical events (up to
+**Stored on the PC**, in `%LOCALAPPDATA%\local.pocketcam-bridge`: settings, this PC's certificate and key, a log of technical events of the PC and the phone page (up to
 about 1 MB before it is replaced at the next start), and WebView2's cache. The uninstaller offers to delete it.
 
 **Stored on the phone:** a session secret, until the tab closes.

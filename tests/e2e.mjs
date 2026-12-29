@@ -1,17 +1,17 @@
 // End-to-end checks: the real engine and phone page, with headless Edge standing in for the iPhone.
 // Development only. node tests/e2e.mjs <folder with headless.exe and tone.exe> [filter]
 // The desktop suite also needs APP (pocketcam-bridge.exe), and VCAM_READ (folder with x64 and x86 vcam_read.exe)
-// to check the camera, which it then adds for this Windows user and removes again. SHOTS saves pictures there.
+// to check the camera, which it (and the continuity suite) then adds for this Windows user and removes again. SHOTS saves pictures there.
 // Edge is not Safari: passing here says nothing about iOS itself.
 import tls from 'node:tls';
 import { execFile, spawn } from 'node:child_process';
 import https from 'node:https';
-import { join } from 'node:path';
+import { join, normalize } from 'node:path';
 import { attach, check, engine, failed, finish, phone, request, sleep, timeLimit, track, until } from './lib.mjs';
 
 const [bin, filter = ''] = process.argv.slice(2);
 
-timeLimit(6);
+timeLimit(9);
 
 const suites = {
   async security() {
@@ -110,10 +110,6 @@ const suites = {
     s = await e.when('back', (x) => x.peer && x.peer.camera && x.peer.mic && x.camera.fps > 10 && x.mic.level > 0.01 && x.audio.kbps > 5, 30000);
     check('reconnects by itself after the network drops', s, `was up ${before} s, now ${e.snap.peer?.seconds} s`);
 
-    await b.js(`document.querySelector('#preview').getVideoPlaybackQuality = () => ({ totalVideoFrames: 7 })`);
-    s = await e.when('watchdog', (x) => /stopped/.test(x.peer?.info.problem?.reason ?? ''), 12000);
-    check('a camera that freezes is opened again', s && (await e.when('picture', (x) => x.camera.fps > 15)));
-
     await b.js(`location.reload()`);
     check('a page reload keeps the session', await until('reload', () => b.js(`!document.querySelector('#controls').hidden && document.querySelector('#status').dataset.state === 'live'`)));
     await e.send({ do: 'disconnect' });
@@ -123,6 +119,76 @@ const suites = {
     // One 403 is expected: the ended session was just refused.
     check('no script errors on the page', b.errors.filter((x) => !/status of 403/.test(x)).length === 0 && b.errors.length <= 1, b.errors.join(' | ').slice(0, 400));
     check('no panic in the engine', !/panicked/.test(e.log), e.log.split('\n').filter((l) => /panicked|ERROR/.test(l)).join(' | '));
+    if (process.env.LOG) console.log(e.log);
+    b.p.kill(); e.p.kill();
+  },
+
+  /** The camera must stay open, and the page must hold still, whatever else happens. */
+  async camera() {
+    const e = await engine(bin, 28606, { port: 28606 });
+    const b = await phone('camera');
+    // Safari before spring 2026 counts no frames of a live camera (WebKit bug 310007): always zero.
+    await b.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `HTMLVideoElement.prototype.getVideoPlaybackQuality = () => ({ totalVideoFrames: 0, droppedVideoFrames: 0 });` });
+    await b.pair(e.url);
+    await until('rtc', () => b.js(`pcs.at(-1)?.connectionState === 'connected'`));
+    await b.toggle('#cam', true);
+    const live = (x) => x.peer?.camera && x.camera.fps > 12;
+    check('camera: runs', await e.when('camera', live, 20000));
+    const box = `JSON.stringify([...document.querySelectorAll('#stage, #flip, #preset, #mic')].map((x) => { const r = x.getBoundingClientRect(); return [r.top + scrollY, r.height].map(Math.round); }))`;
+    // Every layout seen from here on, sampled each animation frame.
+    await b.js(`(() => { window.layouts = new Set(); const f = () => { layouts.add(${box}); requestAnimationFrame(f); }; f(); })()`);
+    const opened = () => b.js(`opened.video`);
+    const before = await opened();
+    await sleep(22000); // the old check opened the camera again after 6 s, then every 15 s
+    check('camera: stays open on a Safari that counts no frames', (await opened()) === before, `opened ${(await opened()) - before} times more in 22 s`);
+    check('camera: the preview element keeps its stream', (await b.js(`opened.srcObject`)) === 1, `${await b.js(`opened.srcObject`)} assignments`);
+
+    const same = e.snap.settings;
+    for (let i = 0; i < 5; i++) await e.send({ mic_volume: same.mic_volume, mirror: same.mirror, audio_buffer_ms: same.audio_buffer_ms });
+    for (const patch of [{ mic_volume: 0.7 }, { audio_volume: 0.6 }, { mirror: true }, { fill: true }, { theme: 'dark' }, { audio_buffer_ms: 300 }, { command: { preset: '720p' } }, { command: { camera: true } }]) await e.send(patch);
+    await b.toggle('#mic', true); await sleep(1500); await b.toggle('#listen', true); await sleep(2500);
+    await b.toggle('#mic', false); await sleep(1000); await b.toggle('#listen', false); await sleep(2000);
+    check('camera: settings, microphone and PC audio leave it alone', (await opened()) === before && live(e.snap), `opened ${(await opened()) - before} times more, ${e.snap.camera.fps.toFixed(0)} fps`);
+    // Panels of microphone and PC audio open below the camera: nothing above them may move.
+    const tops = await b.js(`JSON.stringify([...new Set([...layouts].map((x) => JSON.stringify(JSON.parse(x).slice(0, 3))))])`);
+    check('camera: the page holds still', JSON.parse(tops).length === 1, tops);
+
+    await b.js(`layouts.clear()`);
+    await b.js(`(() => { const p = document.querySelector('#preset'); p.value = '1080p'; p.dispatchEvent(new Event('change')); })()`);
+    check('camera: 1080p', await e.when('1080p', (x) => x.camera.source_width === 1920 && live(x), 20000));
+    await b.click('#flip');
+    await sleep(3000);
+    check('camera: switching cameras', await e.when('flip', live, 20000));
+    const after = JSON.parse(await b.js(`JSON.stringify([...new Set([...layouts].map((x) => JSON.stringify(JSON.parse(x)[0])))])`));
+    check('camera: the preview keeps its size meanwhile', after.length === 1, after.join(' '));
+
+    const n = await opened();
+    await b.js(`(() => { const c = document.querySelector('#cam'); for (let i = 0; i < 7; i++) c.click(); })()`);
+    await sleep(6000);
+    const tracks = await b.js(`document.querySelector('#preview').srcObject?.getVideoTracks().filter((t) => t.readyState === 'live').length ?? 0`);
+    const on = await b.js(`document.querySelector('#cam').checked`);
+    check('camera: rapid switching ends in one clear state', tracks === (on ? 1 : 0) && !!e.snap.peer.camera === on, `on ${on}, ${tracks} live tracks, opened ${(await opened()) - n} times`);
+    await b.toggle('#cam', true);
+    await e.when('on again', live, 15000);
+
+    const m = await opened();
+    for (let i = 0; i < 2; i++) { await b.js(`sockets.at(-1).close()`); await sleep(1500); await e.when('back', live, 20000); }
+    check('camera: a network cut does not reopen it', (await opened()) === m && live(e.snap), `opened ${(await opened()) - m} times more`);
+
+    // iOS takes the camera away for a while, for a call or Siri.
+    await b.js(`(() => { const t = document.querySelector('#preview').srcObject.getVideoTracks()[0]; Object.defineProperty(t, 'muted', { value: true, configurable: true }); t.dispatchEvent(new Event('mute')); })()`);
+    check('camera: says so when the iPhone pauses it', await until('paused', () => b.js(`/Paused/.test(document.querySelector('#cam-info').textContent)`), 4000));
+    check('camera: a lasting pause shows the placeholder', await e.when('placeholder', (x) => x.camera.placeholder, 9000));
+    await b.js(`(() => { const t = document.querySelector('#preview').srcObject.getVideoTracks()[0]; delete t.muted; t.dispatchEvent(new Event('unmute')); })()`);
+    check('camera: and goes on without opening it', (await e.when('unmuted', (x) => live(x) && !x.camera.placeholder, 8000)) && (await opened()) === m);
+
+    // A camera that really froze: neither the preview nor the encoder moves any more.
+    await b.js(`(() => { document.querySelector('#preview').requestVideoFrameCallback = () => 0; const p = pcs.at(-1); p.getStats = async () => new Map([['v', { type: 'outbound-rtp', kind: 'video', framesEncoded: 7 }]]); })()`);
+    check('camera: one that froze is opened again', await until('reopened', async () => (await opened()) === m + 1, 16000));
+    await sleep(20000);
+    check('camera: but not over and over', (await opened()) === m + 1, `opened ${(await opened()) - m} times`);
+    check('camera: restarts are in the log with their reason', /phone: camera: reopening, no new pictures/.test(e.log) && /phone: camera: opened/.test(e.log));
+    check('camera: no script errors', b.errors.length === 0, b.errors.join(' | ').slice(0, 400));
     if (process.env.LOG) console.log(e.log);
     b.p.kill(); e.p.kill();
   },
@@ -267,13 +333,65 @@ if (process.env.APP) {
   };
 }
 
+/** What an app such as Zoom gets while things change around it. Adds the camera for this Windows user and removes it again. */
+if (process.env.APP && process.env.VCAM_READ) suites.continuity = async () => {
+  const listed = (on) => Promise.all([['System32', 'x64'], ['SysWOW64', 'x86']].map(([dir, a]) => new Promise((r) => execFile(join(process.env.SystemRoot, dir, 'regsvr32.exe'),
+    ['/s', ...(on ? [] : ['/u']), '/n', '/i:user', normalize(join(process.env.APP, '..', 'native', a, 'replay_vcam.dll'))], (err) => r(!err)))));
+  const read = (a, seconds) => new Promise((r) => execFile(join(process.env.VCAM_READ, a, 'Release', 'vcam_read.exe'), [String(seconds)], { timeout: (seconds + 20) * 1000 }, (err, out) => {
+    const m = /gap (\d+) ms, level (\d+) to (\d+), (\d+) time/.exec(out)?.slice(1).map(Number) ?? [];
+    r({ ok: !err && !!m.length, gap: m[0], dark: m[1], bright: m[2], stamps: m[3], out: out.trim().split('\n').slice(-2).join(', ') });
+  }));
+  // The fake picture changes little in brightness. A darkened frame or the placeholder falls far below it.
+  const steady = (x) => x.ok && x.gap < 250 && x.stamps === 0 && x.dark > x.bright * 0.6;
+  const e = await engine(bin, 28607, { port: 28607, fill: true });
+  const b = await phone('continuity');
+  try {
+    await listed(true);
+    await b.pair(e.url);
+    await until('rtc', () => b.js(`pcs.at(-1)?.connectionState === 'connected'`));
+    await b.toggle('#cam', true);
+    const live = (x) => x.peer?.camera && x.camera.fps > 12;
+    await e.when('camera', live, 20000);
+    await sleep(2500);
+
+    let reading = read('x64', 24);
+    await e.when('reader', (x) => x.camera.in_use, 6000);
+    // Filled, so that turning it adds no black bars. A picture turned upright must not restart the output, whatever setting changes after.
+    for (const patch of [{ mic_volume: 0.7 }, { rotation: 90 }, { mic_volume: 0.8 }, { rotation: 0 }, { output_fps: 60 }, { output_fps: 30 }, { audio_volume: 0.5 }]) { await e.send(patch); await sleep(300); }
+    await b.toggle('#mic', true); await sleep(1000); await b.toggle('#listen', true); await sleep(1500);
+    await b.toggle('#mic', false); await b.toggle('#listen', false);
+    await b.click('#flip'); await sleep(3000);
+    await b.js(`(() => { const p = document.querySelector('#preset'); p.value = '1080p'; p.dispatchEvent(new Event('change')); })()`); await sleep(3000);
+    await b.js(`sockets.at(-1).close()`);
+    let x = await reading;
+    check('continuity: settings, sound, camera switch, 1080p and a network cut never darken or stop the picture', steady(x), x.out);
+
+    await e.when('back', live, 20000);
+    x = await read('x86', 4);
+    check('continuity: a 32-bit app gets the same', steady(x), x.out);
+
+    reading = read('x64', 14);
+    await e.when('reader', (s) => s.camera.in_use, 6000);
+    await sleep(1000);
+    b.p.kill(); // the phone is gone for good
+    check('continuity: a phone that is gone gives way to the placeholder', await e.when('placeholder', (s) => s.camera.placeholder, 20000));
+    x = await reading;
+    check('continuity: which arrives as steadily', x.ok && x.gap < 250 && x.stamps === 0, x.out);
+    if (process.env.LOG) console.log(e.log);
+  } finally {
+    b.p.kill(); e.p.kill();
+    check('continuity: camera removed again', (await listed(false)).every(Boolean));
+  }
+};
+
 const tone = track(spawn(join(bin, 'tone.exe'), ['600'], { stdio: 'inherit' }));
 try {
   // Independent: each has its own engine, port and browser.
   // Edge's fake camera gives 20 fps.
   const run = Object.entries(suites).filter(([n]) => n.includes(filter));
-  // One program at a time can feed the virtual camera, and only the desktop suite looks at it: that goes last.
-  for (const group of [run.filter(([n]) => n !== 'desktop'), run.filter(([n]) => n === 'desktop')]) {
+  // One program at a time can feed the virtual camera, so the suites that look at it go last, one by one.
+  const alone = ['camera', 'continuity', 'desktop'];
+  for (const group of [run.filter(([n]) => !alone.includes(n)), ...alone.map((a) => run.filter(([n]) => n === a))]) {
     await Promise.all(group.map(([n, f]) => f().catch((x) => check(`${n} suite`, false, x.stack))));
   }
 } finally {

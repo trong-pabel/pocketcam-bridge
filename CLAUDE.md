@@ -7,7 +7,7 @@ current state, PLAN.md for what comes next.
 
 - Build all: `scripts/build.ps1`. Test all: `scripts/test.ps1`. Set `REPLAY_BUILD=D:\omnicam-replay-target`: drive E: has little space.
 - After changing dependencies: `python scripts/notices.py`.
-- One suite: `node tests/e2e.mjs <release/examples folder> security|webrtc|tls|stable|outputs|desktop`. Long run: `tests/soak.mjs`. Speed: `tests/bench.mjs`.
+- One suite: `node tests/e2e.mjs <release/examples folder> security|webrtc|tls|stable|outputs|camera|continuity|desktop`. Long run: `tests/soak.mjs`. Speed: `tests/bench.mjs`.
 - `examples/headless.rs` is the engine without a window; it approves every phone, so never ship it.
 
 ## Rules
@@ -24,6 +24,9 @@ current state, PLAN.md for what comes next.
 ## Traps
 
 - Only one program at a time can feed the camera. A running headless engine or soak test spoils camera tests and benchmarks.
+- That includes unit tests: every engine and `Camera` takes the same shared memory. Run `continuity`, `camera` and the soak alone.
+- Safari before spring 2026 reports 0 in `getVideoPlaybackQuality()` for a live camera (WebKit bug 310007). A counter that never moves proves nothing.
+- Never restart the camera output (`Camera::start` with another size) while an app reads it: softcam shows it a darkened picture.
 - Do not use WebSockets on the phone page (iOS and self-signed certificates).
 - Safari starts sound only from a tap, so `play()` and `resume()` must run inside the click handler.
 - Media Foundation appends to a reused output buffer: reset its length first.

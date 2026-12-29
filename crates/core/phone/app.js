@@ -43,6 +43,19 @@ let wakeLock = null;
 const camTrack = () => camStream?.getVideoTracks()[0] ?? null;
 const send = (m) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
 
+/** Lines for the PC's log, so both sides can be read together. Kept while the PC is away. Never codes or addresses. */
+const lines = [];
+function log(text) {
+  console.info(text);
+  lines.push({ at: Date.now(), text });
+  if (lines.length > 50) lines.shift();
+  sendLog();
+}
+function sendLog() {
+  if (ws?.readyState !== WebSocket.OPEN) return;
+  for (const l of lines.splice(0)) send({ t: 'log', text: l.text, ago: Date.now() - l.at });
+}
+
 // --- what the user sees -----------------------------------------------------------------------
 
 function status(text, state = 'off') {
@@ -221,6 +234,7 @@ function onMessage(m) {
       const old = config;
       config = m;
       retries = 0;
+      sendLog();
       status(m.pc ? `Connected to ${m.pc}` : 'Connected', 'live');
       $('welcome').hidden = true;
       $('controls').hidden = false;
@@ -282,8 +296,8 @@ async function command(m) {
     if (m.listen && ctx?.state !== 'running') $('start-listening').hidden = false;
     else await setListening(m.listen);
   }
-  if (m.preset in PRESETS) { $('preset').value = m.preset; await reopenCamera(); }
-  if (m.facing === 'user' || m.facing === 'environment') { facing = m.facing; await reopenCamera(); }
+  if (m.preset in PRESETS && m.preset !== $('preset').value) { $('preset').value = m.preset; await applyPreset(); }
+  if ((m.facing === 'user' || m.facing === 'environment') && m.facing !== facing) { facing = m.facing; await reopenCamera('other camera, from the PC'); }
   if ('torch' in m) await setTorch(m.torch);
   if (typeof m.zoom === 'number') await setZoom(m.zoom);
 }
@@ -319,7 +333,7 @@ function retryRtc() {
 
 /** WebRTC cannot get through here: send the media over the page's own connection instead. */
 function fallBack(why) {
-  console.info('using the TLS path:', why);
+  log(`transport: HTTPS instead of WebRTC, ${why}`);
   closeRtc();
   useLink = true;
   startLink();
@@ -339,6 +353,7 @@ async function startRtc() {
   };
   p.onconnectionstatechange = () => {
     if (pc !== p) return;
+    log(`transport: WebRTC ${p.connectionState}`);
     if (p.connectionState === 'connected') {
       clearTimeout(rtcTimer);
       rtcTries = 0;
@@ -348,7 +363,7 @@ async function startRtc() {
       retryRtc();
     }
   };
-  await Promise.all([v.sender.replaceTrack(camTrack()), a.sender.replaceTrack(micTrack)]);
+  await Promise.all([v.sender.replaceTrack(camTrack()?.muted ? null : camTrack()), a.sender.replaceTrack(micTrack)]);
   const offer = await p.createOffer();
   // Without this Safari decodes the PC's sound in mono.
   const opus = /a=rtpmap:(\d+) opus\/48000\/2/i.exec(offer.sdp)?.[1];
@@ -404,7 +419,10 @@ async function openCamera() {
   const [w, h, fps] = PRESETS[$('preset').value];
   const size = { width: { ideal: w }, height: { ideal: h } };
   const get = (video) => navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, ...video }, audio: false });
-  stopCamera();
+  // Off the sender first: Safari sends black pictures for a track that has ended.
+  await senders.video?.replaceTrack(null);
+  camStream?.getTracks().forEach((t) => t.stop());
+  camStream = null;
   if (fps > 30) {
     // iOS agrees to 60 fps and then may run at 30: ask strictly, and check.
     try {
@@ -422,16 +440,33 @@ async function startCamera() {
   camStream = await openCamera();
   const t = camTrack();
   try { t.contentHint = 'motion'; } catch { /* only a hint */ }
-  t.onended = () => { if (camTrack() === t && !document.hidden) reopenCamera(); };
+  t.onended = () => { log('camera: track ended'); if (!document.hidden) recoverCamera(t, 'its track ended'); };
+  // iOS takes the camera away for a call or Siri, and gives it back by itself.
+  t.onmute = t.onunmute = () => inOrder(() => pauseCamera(t));
   torchOn = false;
+  const actual = t.getSettings().facingMode;
+  if (actual === 'user' || actual === 'environment') facing = actual;
+  if ($('cam-panel').hidden && !matchMedia('(orientation: portrait)').matches) shape(16, 9);
   $('preview').srcObject = camStream;
-  const actual = t.getSettings().facingMode ?? facing;
-  $('preview').classList.toggle('mirror', actual === 'user');
+  $('preview').classList.toggle('mirror', facing === 'user');
   $('cam-panel').hidden = false;
+  pictures = { shown: 0, sent: 0, seen: -1, at: Date.now(), wait: pictures.wait };
+  countPictures();
   await senders.video?.replaceTrack(t);
   await tuneVideo();
   tellTrack();
+  const s = t.getSettings();
+  log(`camera: opened, ${s.width}x${s.height} at ${Math.round(s.frameRate ?? 0)} fps`);
   if (useLink) link.video(true);
+}
+
+/** Black filler that Safari sends for a paused camera must not reach the PC: send nothing instead. */
+async function pauseCamera(t) {
+  if (camTrack() !== t) return;
+  log(`camera: ${t.muted ? 'paused' : 'resumed'} by the phone`);
+  await senders.video?.replaceTrack(t.muted ? null : t);
+  if (t.muted) $('cam-info').textContent = 'Paused by the phone';
+  else { await tuneVideo(); tellTrack(); }
 }
 
 function stopCamera() {
@@ -440,6 +475,16 @@ function stopCamera() {
   old?.getTracks().forEach((t) => t.stop());
   $('preview').srcObject = null;
 }
+
+/** The frame around the preview keeps its shape while there is no picture, so the page does not jump. */
+function shape(w, h) {
+  if (!w || !h) return;
+  $('stage').style.setProperty('--w', w);
+  $('stage').style.setProperty('--h', h);
+}
+// iOS may pause it together with other sound or video on the page.
+$('preview').onpause = () => { if (camTrack() && !document.hidden) $('preview').play().catch(() => {}); };
+$('preview').onresize = () => shape($('preview').videoWidth, $('preview').videoHeight);
 
 async function setCamera(on) {
   if (on === !!camTrack()) return;
@@ -454,8 +499,9 @@ async function setCamera(on) {
     mediaError('camera', e);
   }
   if (!on) {
-    stopCamera();
     await senders.video?.replaceTrack(null);
+    if (camTrack()) log('camera: closed');
+    stopCamera();
     link.video(false);
     $('cam-panel').hidden = true;
   }
@@ -463,13 +509,43 @@ async function setCamera(on) {
   tellSources();
 }
 
-/** After a change of camera or resolution. */
-async function reopenCamera() {
+/** Closes and opens the camera. Interrupts the picture, so only for what cannot be done while it runs. */
+async function reopenCamera(why) {
   if (!camStream) return;
+  log(`camera: reopening, ${why}`);
+  $('cam-info').textContent = 'Restarting';
   try { await startCamera(); } catch (e) {
     mediaError('camera', e);
     await setCamera(false);
   }
+}
+
+/** Several signs of one failure ask for one restart: later ones find another track. */
+function recoverCamera(t, why) {
+  inOrder(async () => {
+    if (!t || camTrack() !== t) return;
+    send({ t: 'problem', what: 'camera', reason: 'stopped, opened again' });
+    pictures.wait = 30000; // give it time before trying again
+    await reopenCamera(why);
+  });
+}
+
+/** Changes the size of the running camera where the browser can; Safari often cannot (OmniCam's finding). */
+async function applyPreset() {
+  const t = camTrack();
+  if (!t) return;
+  const [w, h, fps] = PRESETS[$('preset').value];
+  const near = (a, b) => Math.abs(a - b) < 64;
+  try {
+    await t.applyConstraints({ width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps } });
+    const s = t.getSettings();
+    if (near(Math.max(s.width, s.height), w) && near(Math.min(s.width, s.height), h) && Math.abs((s.frameRate ?? 0) - fps) < 5) {
+      log(`camera: resized to ${s.width}x${s.height}`);
+      await tuneVideo();
+      return tellTrack();
+    }
+  } catch { /* open it anew */ }
+  await reopenCamera('another resolution');
 }
 
 function tellTrack() {
@@ -679,7 +755,8 @@ const link = {
       if (this.encoder && this.encoder.state !== 'closed') this.encoder.close();
       this.key = `${w}x${h}`;
       this.rate = bitrate(w, h, fps);
-      this.encoder = new VideoEncoder({ output: (c) => this.chunk(c), error: (e) => { console.warn(e); this.key = ''; } });
+      log(`encoder: ${this.key}`);
+      this.encoder = new VideoEncoder({ output: (c) => this.chunk(c), error: (e) => { log(`encoder: failed, ${e.name}`); this.key = ''; } });
       this.configure(w, h, fps);
     }
     if (this.encoder.state !== 'configured' || this.encoder.encodeQueueSize > 2) return;
@@ -755,40 +832,54 @@ async function keepAwake() {
 }
 
 document.addEventListener('visibilitychange', () => {
+  if (wanted) log(`page: ${document.visibilityState}`);
   if (document.hidden || !wanted) return;
   keepAwake();
   if (listening || micTrack) ctx?.resume().catch(() => {});
   if (listening) playSpeaker();
   // iOS ends the tracks while the page is away.
-  if (camStream && camTrack()?.readyState !== 'live') inOrder(reopenCamera);
+  if (camTrack()?.readyState === 'ended') recoverCamera(camTrack(), 'it ended while the page was away');
+  if (camTrack()) $('preview').play().catch(() => {});
   if (micTrack && micTrack.readyState !== 'live') refreshMic(true);
   if (!ws) openSocket();
 });
 
-// A camera can stop delivering pictures while its track still says "live", after a call for instance.
-let seen = { frames: -1, at: 0 };
+// A camera can stop delivering pictures while its track still says "live". Reopening it interrupts the picture, so
+// that takes proof: neither the preview nor the encoder moves, and one of them did move before. A counter that never
+// moves proves nothing: Safari before 2026 reports no frames at all in getVideoPlaybackQuality() for a live camera.
+let pictures = { shown: 0, sent: 0, seen: -1, at: 0, wait: 8000 };
+let counting = 0;
+function countPictures() {
+  const v = $('preview');
+  v.cancelVideoFrameCallback?.(counting);
+  counting = v.requestVideoFrameCallback?.(() => { pictures.shown++; countPictures(); }) ?? 0;
+}
 setInterval(() => {
-  const frames = $('preview').getVideoPlaybackQuality?.().totalVideoFrames ?? -1;
-  if (!camTrack() || document.hidden || $('preview').paused || frames < 0 || frames !== seen.frames) {
-    seen = { frames, at: Date.now() };
-  } else if (Date.now() - seen.at > 6000) {
-    seen.at = Date.now() + 9000; // give it time before trying again
-    send({ t: 'problem', what: 'camera', reason: 'stopped, opened again' });
-    inOrder(reopenCamera);
+  const t = camTrack();
+  const n = pictures.shown + pictures.sent;
+  // Paused by iOS: normally it comes back by itself.
+  const wait = t?.muted ? 30000 : pictures.wait;
+  if (!t || document.hidden || !t.muted && n !== pictures.seen) {
+    pictures.seen = n;
+    pictures.at = Date.now();
+  } else if (n > 0 && Date.now() - pictures.at > wait) {
+    pictures.at = Date.now();
+    recoverCamera(t, t.muted ? 'paused for 30 s' : `no new pictures for ${wait / 1000} s`);
   }
 }, 1000);
 
 let last = null;
 setInterval(async () => {
   if (!pc || pc.connectionState !== 'connected') return;
-  const now = { at: performance.now(), frames: 0, bytes: 0, jitter: 0, n: 0 };
+  const now = { pc, at: performance.now(), frames: 0, bytes: 0, jitter: 0, n: 0 };
   let limited = '';
   (await pc.getStats()).forEach((r) => {
     if (r.type === 'outbound-rtp' && r.kind === 'video') { now.frames = r.framesEncoded ?? 0; now.bytes = r.bytesSent ?? 0; limited = r.qualityLimitationReason ?? ''; }
     if (r.type === 'inbound-rtp' && r.kind === 'audio') { now.jitter = r.jitterBufferDelay ?? 0; now.n = r.jitterBufferEmittedCount ?? 0; }
   });
-  if (last) {
+  if (last?.pc === pc) {
     const s = (now.at - last.at) / 1000;
+    pictures.sent += Math.max(0, now.frames - last.frames);
     const n = now.n - last.n;
     send({
       t: 'stats', fps: Math.round((now.frames - last.frames) / s), kbps: Math.round(((now.bytes - last.bytes) * 8) / s / 1000), limited,
@@ -815,9 +906,9 @@ function primeSpeaker() {
   $('speaker').muted = false;
   $('speaker').play().then(() => ($('start-listening').hidden = true), () => {});
 }
-$('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; inOrder(reopenCamera); };
+$('flip').onclick = () => inOrder(() => { facing = facing === 'user' ? 'environment' : 'user'; return reopenCamera('other camera'); });
 $('torch').onclick = () => inOrder(() => setTorch(!torchOn));
-$('preset').onchange = () => inOrder(reopenCamera);
+$('preset').onchange = () => inOrder(applyPreset);
 $('mic-mute').onclick = () => {
   micMuted = !micMuted;
   if (micTrack) micTrack.enabled = !micMuted;

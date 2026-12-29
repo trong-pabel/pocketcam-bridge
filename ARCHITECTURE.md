@@ -46,6 +46,16 @@ microphone plays only into a cable. The phone cancels echo while it plays PC aud
 **Fixed camera pace.** DirectShow stamps frames at the nominal rate, so frames leave on a fixed schedule whatever the
 phone delivers.
 
+**The camera stays open.** The phone opens it once and reopens it only for another lens, a resolution Safari cannot change in place, an
+ended track, or proof that it froze: neither the preview nor the encoder moves although one of them did before. Settings, sound and
+reconnecting never touch it. While iOS pauses it, the phone sends nothing instead of Safari's black filler.
+
+**The camera output stays open too.** Restarting it makes softcam show readers a darkened picture, and a new size loses them. While an app
+reads it, only the Shape, size and frame rate settings restart it, and the frame rate alone does so without the reader noticing. Without new
+pictures the last one stays for 5 seconds, then the placeholder shows; switching the camera off or disconnecting shows it at once.
+
+**One log for both sides.** The phone's camera, transport and encoder events go to the PC's log as `phone: ...`, with their age.
+
 **Software decoding by default, on two threads.** On the test PC the graphics card path cost more processor time, because
 every picture has to come back. Windows' decoder would otherwise start one spinning thread per core.
 
@@ -54,6 +64,6 @@ every picture has to come back. Windows' decoder would otherwise start one spinn
 Frames both ways: kind byte (0 JSON, 1 binary), big-endian u32 length, payload. Headers: `x-session` (secret), `x-link`
 (which stay). JSON messages have a type `t`.
 
-- Phone to PC: `offer`, `sources`, `listen`, `volume`, `track`, `caps`, `stats`, `problem`, `pong`, `bye`. Binary: kind (0 delta
+- Phone to PC: `offer`, `sources`, `listen`, `volume`, `track`, `caps`, `stats`, `problem`, `log`, `pong`, `bye`. Binary: kind (0 delta
   frame, 1 key frame, 2 audio), big-endian f64 (time, or sample rate for audio), H.264 Annex B or mono PCM16.
 - PC to phone: `settings`, `answer`, `useLink`, `rtcDown`, `cmd`, `idle`, `keyframe`, `ping`, `bye`. Binary: 48 kHz stereo PCM16, 20 ms.

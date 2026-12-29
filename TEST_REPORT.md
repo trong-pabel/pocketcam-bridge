@@ -1,10 +1,40 @@
 # Test report
 
-Version 0.1.0, 28 and 29 December 2026. Test PC: Windows 11 Home, Core i7-12700H, Iris Xe, USB headset. The "phone" is headless
+Version 0.1.1, 29 December 2026; measurements marked 0.1.0 were not repeated. Test PC: Windows 11 Home, Core i7-12700H, Iris Xe, USB headset. The "phone" is headless
 Microsoft Edge 159 with a fake camera and microphone, on the same PC. **Edge is not Safari.** What was seen with a real iPhone is in the last column.
 
 The app was called OmniCam Replay until 29 December 2026. Results from before the rename, including the benchmarks and the 60-minute run, come from that
-build. After it, the unit tests and all end-to-end suites but `outputs` ran again and passed; the installer was built but not run under the new name.
+build. The installer was not run by the developer under the new name.
+
+## 0.1.1: the camera that interrupted itself
+
+Reported on 29 December with an iPhone (iOS 18) and Zoom: without anyone touching it, the preview went black and shrank, the buttons jumped, and
+the picture in Zoom darkened for a moment. The screen recordings did not reach the developer, and 0.1.0 did not log camera restarts, so the causes come from
+the source code and from reproducing them.
+
+1. **The phone page restarted a healthy camera about every 15 seconds.** Its check for a frozen camera watched
+   `getVideoPlaybackQuality().totalVideoFrames`. Safari counts nothing there for a live camera before
+   [WebKit bug 310007](https://bugs.webkit.org/show_bug.cgi?id=310007), fixed in March 2026, so the check always saw "frozen". OmniCam has no such check.
+   While the camera was closed, Safari may also send black pictures for the ended track (seen in WebKit's source, not on a device).
+2. **The preview had no size of its own**, so it collapsed with every restart and moved the page.
+3. **Any setting could restart the camera output**, even a volume, if the picture had been turned meanwhile. The camera DLL then shows a picture at a
+   quarter of its brightness. Whether this happened in the recording is not known; it is a separate fault with the same look.
+4. **A phone that was gone left its last picture in Zoom for ever.** Found on the way.
+
+The same tests on the old and the new engine:
+
+| Test | 0.1.0 | 0.1.1 |
+| --- | --- | --- |
+| Camera opened again in 22 idle seconds, with Safari's zero counter | 2 times | 0 |
+| Height of the preview during that | 182 to 150 px | 182 px |
+| Brightness seen by a DirectShow app during settings, sound, camera switch, 1080p and a network cut | 11 to 55 | 46 to 69 |
+| Longest wait for a frame in that run | 125 to 500 ms | 63 ms |
+| Placeholder after the phone is gone | never | after about 5 s |
+
+**What this does not show:** a real iPhone or Zoom with 0.1.1. Both are **PENDING**, checklist C5a to C5e.
+
+12-minute run of 0.1.1 with camera, microphone and PC audio, simulated phone with Safari's zero counter, one network cut (came back 1 of 1): 1 of
+720 seconds below the mark, the camera was opened once and never again, the placeholder never showed. Memory: 52.5 MB at first, 44.2 MB after 5 min, 47.7 MB at the end.
 
 ## Acceptance tests
 
@@ -13,7 +43,7 @@ build. After it, the unit tests and all end-to-end suites but `outputs` ran agai
 | 1 | Connect from the QR address | Passed | Passed: iPhone, iOS 18, over WebRTC on Wi-Fi (29 December, user screenshot) |
 | 2 | Front and rear camera | Not covered: Edge has one fake camera | **PENDING** |
 | 3 | Portrait and landscape | Passed for the camera output (real 9:16, 720x1280) | **PENDING**: turning the phone |
-| 4 | Camera in Zoom | Passed in a 64- and 32-bit DirectShow test program | Picture arrives in a Zoom meeting (29 December), but Zoom crops it when upright; whole picture in Zoom, OBS, Discord, Meet **PENDING** |
+| 4 | Camera in Zoom | Passed in a 64- and 32-bit DirectShow test program | 0.1.0 interrupted itself; 0.1.1 **PENDING**. Picture arrives in a Zoom meeting (29 December), but Zoom crops it when upright; whole picture in Zoom, OBS, Discord, Meet **PENDING** |
 | 5 | Microphone in Zoom through VB-CABLE | Passed as far as decoding; VB-CABLE is not installed here | **PENDING** |
 | 6 | PC audio on the phone | Passed, low latency and stable | **PENDING** |
 | 7 | All three together | Passed | **PENDING** |
@@ -29,8 +59,8 @@ build. After it, the unit tests and all end-to-end suites but `outputs` ran agai
 
 ## Release packages
 
-Checked without installing them: the installer's program is the built one (3 bytes differ, where the bundler marks the package type), both camera DLLs are
-identical to the build, Microsoft Defender finds no threats, and the program needs no Visual C++ runtime. The desktop checks passed on the program
+0.1.1: Microsoft Defender finds no threats, versions and `SHA256SUMS.txt` match. Checked on the build before, without installing it: the installer's program is
+the built one (3 bytes differ, where the bundler marks the package type), both camera DLLs are identical to the build, and the program needs no Visual C++ runtime. The desktop checks passed on the program
 unpacked from the portable zip. The build no longer contains the folder names, and so the Windows user name, of the PC it was built on.
 
 All test servers listened on 127.0.0.1 only, confirmed by watching their sockets.
@@ -39,9 +69,9 @@ Also passed: approval dialog (allow and decline), camera switched on from the PC
 page reload keeping the session, closing to the tray and reopening, a second start showing the same window, start with Windows off by
 default, speakers silenced and given back after a crash, no codes or secrets in the log.
 
-Totals: 20 unit tests and 66 end-to-end checks, all passed (`scripts/test.ps1`).
+Totals for 0.1.1: 21 unit tests and 87 end-to-end checks, all passed (the steps of `scripts/test.ps1`).
 
-60-minute run, all three directions, simulated phone, final engine: memory 52.0 MB at the start and 53.0 MB at the end, 2 of 3600 seconds below the
+60-minute run (0.1.0), all three directions, simulated phone, final engine: memory 52.0 MB at the start and 53.0 MB at the end, 2 of 3600 seconds below the
 mark, no audio dropped, and it came back after all 5 connection cuts. The fake camera delivered about 20 fps, and no other program read the
 virtual camera during the run, so it does not show the load of a real call.
 
@@ -87,7 +117,7 @@ picture, packet loss on Wi-Fi, battery use.
 - Changing camera or microphone restarted PC audio.
 - After declining, a quick click could answer for the next phone. Answers now belong to one request.
 - The camera ran at up to 40 fps when 30 were promised.
-- A frozen camera stayed frozen. It is opened again after 6 seconds.
+- A frozen camera stayed frozen. It is opened again after 8 seconds, once there is proof (see 0.1.1).
 - Windows' decoder started a spinning thread per core.
 - 300 connections that each sent half a request stayed open for ever. They are now dropped after seconds.
 - The program contained the Windows user name of the build PC in 1,404 compiler paths. The build removes them.

@@ -1,4 +1,5 @@
-// From OmniCam (MIT, (c) 2026 Orest Zogju). Changed: start() no longer needs a registered filter.
+// From OmniCam (MIT, (c) 2026 Orest Zogju). Changed: start() no longer needs a registered filter and keeps the device when
+// only the frame rate changes; a held picture gives way to the placeholder after kStaleAfter.
 #include "pipeline.h"
 
 #include <algorithm>
@@ -20,7 +21,8 @@ namespace {
 
 using clock = std::chrono::steady_clock;
 
-constexpr auto kStaleAfter = std::chrono::milliseconds(1000);
+// Long enough to switch cameras or reconnect, short enough not to hide that the phone is gone.
+constexpr auto kStaleAfter = std::chrono::milliseconds(5000);
 // Keepalive cadence while nobody reads the camera: a newly opened app still gets a frame quickly.
 constexpr auto kKeepaliveIdle = std::chrono::milliseconds(500);
 constexpr auto kConsumerPoll = std::chrono::milliseconds(250);
@@ -81,6 +83,16 @@ bool Pipeline::probe(const std::string& nativeDir, std::string& reason) {
 }
 
 bool Pipeline::start(int width, int height, int fps, const std::string& nativeDir, std::string& error) {
+    if (running_ && width == width_ && height == height_ && fps >= 1 && fps <= 120) {
+        // Closing the device makes softcam show readers a darkened picture. The device has no rate of its own.
+        running_ = false;
+        cv_.notify_all();
+        if (worker_.joinable()) worker_.join();
+        fps_ = fps;
+        running_ = true;
+        worker_ = std::thread([this] { workerLoop(); });
+        return true;
+    }
     stop();
     if (width <= 0 || height <= 0 || (width % 4) || (height % 4)) {
         error = "output size must be positive and a multiple of 4";
@@ -263,6 +275,10 @@ PipelineStats Pipeline::stats() {
     s.width = width_; s.height = height_; s.fps = fps_;
     s.framesSent = sent_; s.framesRepeated = repeated_; s.framesDropped = dropped_;
     s.consumers = consumers_;
+    {
+        std::lock_guard<std::mutex> lock(mtx_);
+        s.placeholder = usePlaceholder_;
+    }
     s.convertUs = convertUs_;
     s.convertN = convertN_;
     return s;
@@ -472,7 +488,7 @@ void Pipeline::workerLoop() {
             if (!running_) break;
 
             const auto now = clock::now();
-            if (!holdLastFrame_ && haveOut_ && !pending_.valid && !usePlaceholder_ &&
+            if (!holdLastFrame_ && !pending_.valid && !usePlaceholder_ &&
                 lastPushAt_ != clock::time_point{} && now - lastPushAt_ > kStaleAfter) {
                 usePlaceholder_ = true;
             }

@@ -11,6 +11,9 @@ pub struct Stats {
     pub height: i32,
     /// 1 while an app reads the camera.
     pub consumers: i32,
+    /// 1 while apps get the placeholder instead of the phone's picture.
+    pub placeholder: i32,
+    _reserved: i32,
     pub sent: u64,
     pub repeated: u64,
     pub dropped: u64,
@@ -69,7 +72,7 @@ impl Camera {
         cam
     }
 
-    /// Starts, or restarts, the output at a fixed size. Works without the camera being registered.
+    /// Starts, or restarts, the output at a fixed size. The same size keeps the picture and every reader. Works without the camera being registered.
     pub fn start(&self, w: u32, h: u32, fps: u32) -> Result<(), String> {
         let _l = self.lifecycle.lock().unwrap();
         let mut err = [0 as c_char; 256];
@@ -156,8 +159,12 @@ fn placeholder() -> (Vec<u8>, i32, i32) {
 mod tests {
     use super::*;
 
+    /// One pipeline at a time can feed the camera.
+    static FEED: Mutex<()> = Mutex::new(());
+
     #[test]
     fn frames_reach_the_preview_at_the_output_shape() {
+        let _one = FEED.lock().unwrap_or_else(|e| e.into_inner());
         let cam = Camera::new();
         // An upright phone in a landscape camera, as Zoom wants it: whole picture, bars left and right.
         cam.start(1280, 720, 30).unwrap();
@@ -206,6 +213,20 @@ mod tests {
             }
         }
         panic!("fill still shows bars");
+    }
+
+    #[test]
+    fn the_picture_survives_a_short_break_but_not_a_long_one() {
+        let _one = FEED.lock().unwrap_or_else(|e| e.into_inner());
+        let cam = Camera::new();
+        cam.start(1280, 720, 30).unwrap();
+        let data = vec![128u8; 64 * 64 * 3 / 2];
+        assert!(cam.push(&Nv12 { data: &data, width: 64, height: 64, stride: 64, uv_offset: 4096, bt709: true, full_range: false }));
+        cam.start(1280, 720, 60).unwrap(); // another rate, the same camera
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        assert_eq!(cam.stats().placeholder, 0);
+        std::thread::sleep(std::time::Duration::from_millis(3500));
+        assert_eq!(cam.stats().placeholder, 1);
     }
 
     #[test]

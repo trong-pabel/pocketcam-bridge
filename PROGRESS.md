@@ -12,8 +12,9 @@ Last update: 29 December 2026.
 ## Current
 
 - Renamed from OmniCam Replay to PocketCam Bridge, with a new camera ID, so both versions can be installed side by side.
-- To be pushed to a branch of `pocketcam-bridge` on GitHub; the owner merges into `main`.
-- Waiting for the manual tests. Everything that needs no person is done, including the 60-minute run.
+- 0.1.1 fixes the camera that restarted itself and the picture that darkened in Zoom (causes in TEST_REPORT.md). On branch `fix/camera-interruptions`.
+  It still has to be confirmed with the iPhone and Zoom: checklist C5a to C5e.
+- Waiting for the manual tests. Everything that needs no person is done.
 
 ## Remaining
 
@@ -23,4 +24,4 @@ Last update: 29 December 2026.
 ## State of the development PC
 
 - Rust in `%USERPROFILE%\.cargo`, build files in `D:\omnicam-replay-target`. The camera is not registered. VB-CABLE is not installed.
-- Not a git repository; nothing was committed, pushed or published.
+- Git: work on branches, push them to `pocketcam-bridge` on GitHub; the owner merges into `main`. No release was published from here.

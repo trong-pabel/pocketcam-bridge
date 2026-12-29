@@ -17,10 +17,10 @@ body {
 }
 header, main { max-width: 520px; margin: 0 auto; }
 header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 14px; }
-h1 { font-size: 20px; margin: 0; }
+h1 { font-size: 20px; margin: 0; flex: none; }
 h2 { font-size: 22px; margin: 0 0 8px; }
 p { margin: 0 0 14px; }
-#status { margin: 0; font-size: 15px; color: var(--soft); text-align: right; }
+#status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; font-size: 15px; color: var(--soft); text-align: right; }
 #status[data-state="live"] { color: var(--live); font-weight: 600; }
 #status[data-state="wait"] { color: var(--warn); }
 section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
@@ -50,10 +50,16 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .field { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
 .field span { flex: none; min-width: 84px; color: var(--soft); }
 .field input { flex: 1; min-width: 0; accent-color: var(--accent); min-height: 44px; }
-#stage { margin-top: 12px; background: #000; border-radius: 10px; overflow: hidden; display: flex; justify-content: center; }
-#preview { display: block; max-width: 100%; max-height: 52vh; }
+/* Shaped by the last known picture, not by the video element, which collapses without one. */
+#stage {
+  --w: 9; --h: 16;
+  margin: 12px auto 0; background: #000; border-radius: 10px; overflow: hidden;
+  width: min(100%, 52vh * var(--w) / var(--h)); aspect-ratio: var(--w) / var(--h);
+}
+#preview { display: block; width: 100%; height: 100%; object-fit: contain; }
 #preview.mirror { transform: scaleX(-1); }
 meter { width: 100%; height: 14px; margin: 10px 0; }
 .hint { color: var(--soft); font-size: 14px; margin: 12px 0 0; }
-#notice { background: var(--warn-bg); color: var(--warn); border-radius: 10px; padding: 12px 14px; }
+/* Over the page, so that it does not push the controls around. */
+#notice { position: fixed; z-index: 1; left: 16px; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; box-shadow: 0 4px 16px #0004; background: var(--warn-bg); color: var(--warn); border-radius: 10px; padding: 12px 14px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

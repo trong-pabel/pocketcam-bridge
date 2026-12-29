@@ -29,6 +29,10 @@ struct Counter : ISampleGrabberCB {
     std::set<int> levels;
     bool edges = false;
     int bright = -1;
+    // Continuity: the longest wait for a frame, the darkest and brightest frame, and time stamps that did not advance.
+    ULONGLONG lastAt = 0, gap = 0;
+    double lastStamp = -1;
+    int darkest = 255, brightest = 0, backwards = 0;
     Counter() { InitializeCriticalSection(&cs); }
     HRESULT __stdcall QueryInterface(REFIID r, void** o) override {
         if (r == __uuidof(ISampleGrabberCB) || r == IID_IUnknown) { *o = this; return S_OK; }
@@ -37,9 +41,17 @@ struct Counter : ISampleGrabberCB {
     ULONG __stdcall AddRef() override { return 2; }
     ULONG __stdcall Release() override { return 1; }
     HRESULT __stdcall SampleCB(double, IMediaSample*) override { return S_OK; }
-    HRESULT __stdcall BufferCB(double, BYTE* d, long n) override {
+    HRESULT __stdcall BufferCB(double stamp, BYTE* d, long n) override {
+        const ULONGLONG at = GetTickCount64();
+        if (lastAt && at - lastAt > gap) gap = at - lastAt;
+        lastAt = at;
+        if (stamp <= lastStamp) backwards++;
+        lastStamp = stamp;
         int sum = 0;
         for (long i = 1; i < n; i += 997) sum += d[i]; // byte 0 changes even in a repeated frame
+        const int level = sum / (n / 997 + 1);
+        if (level < darkest) darkest = level;
+        if (level > brightest) brightest = level;
         if (edges) {
             const int now = sum / (n / 997 + 1) > 127;
             if (now != bright) {
@@ -93,6 +105,7 @@ int main(int c, char** v) {
     CK(g->QueryInterface(IID_PPV_ARGS(&mc))); CK(mc->Run());
     Sleep(ms);
     mc->Stop();
+    printf("continuity: longest gap %llu ms, level %d to %d, %d time stamps not advancing\n", counter.gap, counter.darkest, counter.brightest, counter.backwards);
     printf("frames: %d (%.1f fps), distinct pictures: %zu\n", counter.frames.load(), counter.frames * 1000.0 / ms, counter.levels.size());
     return counter.frames > 0 && counter.levels.size() > 5 ? 0 : 1;
 }

@@ -12,7 +12,7 @@ Everything here is **PENDING**: it needs a person, an administrator prompt, an i
 You need the PC, the iPhone on the same Wi-Fi or router, headphones, Zoom, and a second person or device for part F.
 
 - [ ] **A1.** Windows Settings, Network, your network: set it to **Private**. The firewall rule does not cover public networks.
-- [ ] **A2.** Run `dist\PocketCam-Bridge-setup-x64.exe`. SmartScreen may warn because it is not signed: More info, Run anyway. Accept the
+- [ ] **A2.** Quit any older version from the tray first. Run `dist\PocketCam-Bridge-setup-x64.exe`. SmartScreen may warn because it is not signed: More info, Run anyway. Accept the
   administrator prompt. To check the file first, run `Get-FileHash` on it; it must match `dist\SHA256SUMS.txt`.
 - [ ] **A3.** The app starts and the dashboard shows a QR code. No message says the camera is missing.
 - [ ] **A4.** In "Windows Defender Firewall with Advanced Security", Inbound Rules, there is one rule "PocketCam Bridge": profile Private, remote
@@ -35,6 +35,15 @@ You need the PC, the iPhone on the same Wi-Fi or router, headphones, Zoom, and a
 - [ ] **C5.** **Zoom**: Settings, Video, Camera: PocketCam Bridge. The picture is smooth.
   *29 December: the picture from an iPhone (iOS 18) reached a Zoom meeting over WebRTC. Zoom cropped the upright picture to a landscape strip.
   Repeat with Camera page, Shape: Landscape 16:9, and "Fill the frame" off. Smoothness was not reported.*
+- [ ] **C5a.** *New in 0.1.1, the fix for the picture that went black.* Camera on at 720p, Zoom showing it. Put the phone down and **do not touch
+  it for 10 minutes**. The preview never turns black or shrinks, the buttons do not move, and Zoom never darkens.
+  Note the time of anything you see. Version 0.1.0 reopened the camera about every 15 seconds.
+- [ ] **C5b.** While Zoom shows the camera: switch microphone and PC audio on and off, move volume sliders on the PC, and scroll the phone page.
+  The picture goes on and the page keeps its place.
+- [ ] **C5c.** Turn the phone upright and sideways, then change a volume on the PC: Zoom does not darken.
+- [ ] **C5d.** Open Siri or take a short call, then return to the page. The phone says "Paused by the phone", Zoom shows the placeholder after about
+  5 seconds, and the picture returns without choosing the camera again in Zoom.
+- [ ] **C5e.** Open the log (About page): between "camera: opened" and your own actions there is no line "camera: reopening".
 - [ ] **C6.** The same in OBS (Video Capture Device), Discord, and Google Meet in a browser. Only one app at a time is needed.
 
 ## D. PC audio
