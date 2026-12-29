@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PocketCam Bridge</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav aria-label="Pages">
+  <button data-page="dashboard" aria-current="page">Dashboard</button>
+  <button data-page="camera">Camera</button>
+  <button data-page="microphone">Microphone</button>
+  <button data-page="audio">PC audio</button>
+  <button data-page="network">Network</button>
+  <button data-page="security">Security</button>
+  <button data-page="performance">Performance</button>
+  <button data-page="startup">Startup</button>
+  <button data-page="about">About</button>
+</nav>
+
+<main>
+  <div id="notices" role="status"></div>
+
+  <section id="dashboard" class="page">
+    <div id="pairing" class="card pair">
+      <img id="qr" alt="QR code with the address to open on the iPhone" width="224" height="224">
+      <div>
+        <h1>Connect your iPhone</h1>
+        <ol>
+          <li>Put the phone on the same network as this PC.</li>
+          <li>Scan the code with the iPhone camera and open it in Safari.</li>
+          <li>Safari warns that the connection is not private, because this PC signs its own certificate. Tap Show Details, then visit this website.</li>
+          <li>Tap Connect, then choose Allow here.</li>
+        </ol>
+        <p class="address"><code id="address"></code></p>
+        <p><button id="copy">Copy address</button> <button id="new-code">New code</button> <span id="code-left" class="soft"></span></p>
+      </div>
+    </div>
+    <div id="phone" class="card bar" hidden>
+      <div><h1 id="phone-name"></h1><p id="phone-info" class="soft"></p></div>
+      <button id="disconnect">Disconnect</button>
+    </div>
+
+    <div class="cards">
+      <section class="card" id="card-camera">
+        <header><h2>iPhone camera</h2><button class="toggle" data-cap="camera" disabled>Start</button></header>
+        <p class="soft" id="cam-line"></p>
+        <div id="stage"><canvas id="preview" aria-label="Camera preview"></canvas><p id="no-picture">No picture</p></div>
+        <div class="controls" id="cam-controls" hidden>
+          <label>Resolution
+            <select id="preset">
+              <option value="480p">480p</option><option value="720p">720p, 30 fps</option><option value="720p60">720p, 60 fps</option>
+              <option value="1080p">1080p, 30 fps</option><option value="4k">4K, if the phone can</option>
+            </select></label>
+          <button id="flip">Switch camera</button>
+          <button id="torch" aria-pressed="false" hidden>Light</button>
+          <span id="zoom" role="group" aria-label="Zoom"></span>
+        </div>
+      </section>
+
+      <section class="card" id="card-mic">
+        <header><h2>iPhone microphone</h2><button class="toggle" data-cap="mic" disabled>Start</button></header>
+        <p class="soft" id="mic-line"></p>
+        <meter id="mic-level" min="0" max="1" aria-label="Microphone level"></meter>
+        <label class="field">Volume <input type="range" min="0" max="2" step="0.05" data-setting="mic_volume"></label>
+        <label class="check"><input type="checkbox" data-setting="mic_muted"> Mute</label>
+      </section>
+
+      <section class="card" id="card-audio">
+        <header><h2>PC audio to iPhone</h2><button class="toggle" data-cap="listen" disabled>Start</button></header>
+        <p class="soft" id="audio-line"></p>
+        <meter id="audio-level" min="0" max="1" aria-label="PC audio level"></meter>
+        <label class="field">Volume <input type="range" min="0" max="2" step="0.05" data-setting="audio_volume"></label>
+        <label class="check"><input type="checkbox" data-setting="audio_muted"> Mute</label>
+      </section>
+    </div>
+
+    <dl id="stats" class="card"></dl>
+  </section>
+
+  <section id="camera" class="page" hidden>
+    <h1>Camera</h1>
+    <div class="card">
+      <label class="check"><input type="checkbox" data-setting="camera_enabled"> Offer the PocketCam Bridge camera to other apps</label>
+      <label class="field">Camera size <select data-setting="output"><option value="480p">480p</option><option value="720p">720p</option><option value="1080p">1080p</option><option value="4k">4K</option></select></label>
+      <label class="field">Frame rate <select data-setting="output_fps" data-number><option value="30">30 fps</option><option value="60">60 fps</option></select></label>
+      <label class="field">Shape <select data-setting="orientation"><option value="auto">Follow the phone</option><option value="landscape">Landscape 16:9</option><option value="portrait">Portrait 9:16</option></select></label>
+      <p class="soft">The size other apps see is separate from the resolution the phone films in. While an app is using the camera, turning the phone does not change its shape; changing these settings does, and some apps then need the camera picked again.</p>
+    </div>
+    <div class="card">
+      <label class="field">Rotate <select data-setting="rotation" data-number><option value="0">None</option><option value="90">90° right</option><option value="180">180°</option><option value="270">90° left</option></select></label>
+      <label class="check"><input type="checkbox" data-setting="mirror"> Mirror</label>
+      <label class="check"><input type="checkbox" data-setting="fill"> Fill the frame, cropping the edges (off: show everything, with bars)</label>
+    </div>
+    <div class="card">
+      <h2>Camera device</h2>
+      <p id="registered"></p>
+      <p><button id="register">Add the camera for this Windows user</button> <button id="unregister">Remove it for this user</button></p>
+    </div>
+  </section>
+
+  <section id="microphone" class="page" hidden>
+    <h1>Microphone</h1>
+    <div class="card">
+      <label class="field">Virtual cable <select id="mic-device" data-setting="mic_device"></select></label>
+      <label class="field">Echo cancelling <select data-setting="mic_echo"><option value="auto">Only while PC audio plays on the phone</option><option value="on">Always</option><option value="off">Never</option></select></label>
+      <p class="soft">Echo cancelling is done by the iPhone, with noise suppression and gain control. Headphones work better.</p>
+    </div>
+    <div class="card">
+      <h2>Use the iPhone as a microphone in Zoom</h2>
+      <p id="cable-state"></p>
+      <ol>
+        <li>Install VB-CABLE, a free driver from VB-Audio. PocketCam Bridge does not include it. <button id="get-cable">Open the VB-CABLE page</button></li>
+        <li>Restart the PC if its installer asks for it.</li>
+        <li>Check that Windows still plays through your speakers. <button id="open-sound">Open sound settings</button></li>
+        <li>In Zoom, choose <b>CABLE Output</b> as the microphone.</li>
+      </ol>
+      <p class="soft">The sound travels: iPhone, PocketCam Bridge, CABLE Input, CABLE Output, Zoom.</p>
+    </div>
+  </section>
+
+  <section id="audio" class="page" hidden>
+    <h1>PC audio</h1>
+    <div class="card">
+      <label class="field">Listen to <select id="audio-device" data-setting="audio_device"></select></label>
+      <label class="field">Mode <select data-setting="audio_mode"><option value="low">Low latency</option><option value="stable">Stable, with a larger buffer</option></select></label>
+      <label class="field">Buffer in stable mode <span><input type="range" min="40" max="1000" step="10" data-setting="audio_buffer_ms"> <output data-for="audio_buffer_ms"></output> ms</span></label>
+      <label class="field">Quality in low latency mode <select data-setting="audio_kbps" data-number><option value="64">64 kbit/s</option><option value="128">128 kbit/s</option><option value="192">192 kbit/s</option><option value="256">256 kbit/s</option></select></label>
+    </div>
+    <div class="card">
+      <label class="check"><input type="checkbox" data-setting="mute_speakers"> Silence this PC's speakers while the phone listens</label>
+      <p class="soft">Off: the sound plays in both places. On: PocketCam Bridge mutes the chosen device while the phone listens and unmutes it afterwards. Your default playback device never changes. Some sound drivers also silence the captured sound when muted; if the phone goes quiet, leave this off and turn the speakers down instead.</p>
+    </div>
+  </section>
+
+  <section id="network" class="page" hidden>
+    <h1>Network</h1>
+    <div class="card">
+      <label class="field">Address for the phone <select id="adapter" data-setting="adapter_ip"></select></label>
+      <label class="field">Port <input type="number" min="1024" max="65535" data-setting="port" data-number></label>
+      <p class="soft">A new port is used after a restart. The PC may be on a cable and the phone on Wi-Fi, as long as both reach the same router. Guest networks often keep devices apart.</p>
+    </div>
+    <div class="card">
+      <p id="net-state"></p>
+      <p class="soft">Nothing here needs the internet, port forwarding or an outside server.</p>
+    </div>
+  </section>
+
+  <section id="security" class="page" hidden>
+    <h1>Security</h1>
+    <div class="card">
+      <label class="check"><input type="checkbox" data-setting="require_approval"> Ask here before a new phone may connect</label>
+      <p class="soft">Each code works once and expires after five minutes. A paired phone stays allowed until you disconnect it, this app closes, or 12 hours pass.</p>
+      <p><button id="revoke">Disconnect the phone and make a new code</button></p>
+    </div>
+    <div class="card">
+      <h2>This PC's certificate</h2>
+      <p>To be sure the page in Safari really comes from this PC, compare the SHA-256 fingerprint in the certificate details with this one:</p>
+      <p><code id="fingerprint"></code></p>
+    </div>
+  </section>
+
+  <section id="performance" class="page" hidden>
+    <h1>Performance</h1>
+    <div class="card">
+      <label class="check"><input type="checkbox" data-setting="hardware_decode"> Decode video on the graphics card</label>
+      <p class="soft">Off by default: decoding 1080p takes little processor time, and copying each picture back from the graphics card costs some of what it saves. Try it on a slow processor. If the graphics card cannot do it, decoding stays on the processor.</p>
+      <p id="decoder"></p>
+    </div>
+  </section>
+
+  <section id="startup" class="page" hidden>
+    <h1>Startup</h1>
+    <div class="card">
+      <label class="check"><input type="checkbox" id="autostart"> Start with Windows, in the tray</label>
+      <label class="check"><input type="checkbox" data-setting="close_to_tray"> Keep running in the tray when this window closes</label>
+      <label class="field">Colours <select data-setting="theme"><option value="system">Same as Windows</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    </div>
+  </section>
+
+  <section id="about" class="page" hidden>
+    <h1>About</h1>
+    <div class="card">
+      <p>PocketCam Bridge <span id="version"></span>. Open source under the MIT license.</p>
+      <p>Built on work from OmniCam (Orest Zogju), RustyRelay (Sujalx7), softcam (tshino) and libyuv (the LibYuv project). The full notices are in THIRD_PARTY_NOTICES.txt in the program folder.</p>
+      <p class="soft">No accounts, no telemetry, no update checks. This program never contacts the internet. Its window is drawn by Microsoft's WebView2, which may contact Microsoft while the window is open; it does not run while the app is in the tray.</p>
+      <p><button id="open-logs">Open the log folder</button> <button id="quit">Quit PocketCam Bridge</button></p>
+    </div>
+  </section>
+</main>
+
+<dialog id="ask" aria-labelledby="ask-title">
+  <h2 id="ask-title">Allow this phone?</h2>
+  <p id="ask-text"></p>
+  <p class="soft">Allow it only if you just scanned the code yourself.</p>
+  <div class="bar"><button id="deny">Don't allow</button><button id="allow" class="primary">Allow</button></div>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

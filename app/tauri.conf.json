@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PocketCam Bridge",
+  "identifier": "local.pocketcam-bridge",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico", "icons/128x128.png"],
+    "publisher": "PocketCam Bridge",
+    "copyright": "MIT license",
+    "resources": {
+      "native/x64/replay_vcam.dll": "native/x64/replay_vcam.dll",
+      "native/x86/replay_vcam.dll": "native/x86/replay_vcam.dll",
+      "../LICENSE": "LICENSE.txt",
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.txt"
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "embedBootstrapper" },
+      "nsis": { "installMode": "perMachine", "installerHooks": "installer/hooks.nsh", "compression": "lzma" }
+    }
+  }
+}

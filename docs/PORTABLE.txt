@@ -1,0 +1,10 @@
+PocketCam Bridge, portable version
+
+1. Put this folder where it will stay, for example in Documents. Other apps load the camera from here.
+2. Start pocketcam-bridge.exe. Windows Firewall asks once: allow private networks only.
+3. To use the camera in Zoom and other apps, press "Add camera" in the window. This is for your Windows user
+   only and needs no administrator rights.
+
+Before you delete or move the folder: open the Camera page and press "Remove it for this user".
+Settings are kept in %LOCALAPPDATA%\local.pocketcam-bridge; delete that folder to remove them.
+Windows needs Microsoft Edge WebView2, which Windows 10 22H2 and Windows 11 normally have.

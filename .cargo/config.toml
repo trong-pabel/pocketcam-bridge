@@ -1,0 +1,6 @@
+# Static CRT: the release needs no VC++ redistributable. Fixed CMake generator: newer Visual Studio
+# versions than the installed CMake knows about would otherwise be picked and fail.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+[env]
+CMAKE_GENERATOR = "Visual Studio 17 2022"

@@ -1,0 +1,18 @@
+[workspace]
+resolver = "3"
+members = ["crates/vcam", "crates/core", "app"]
+default-members = ["crates/vcam", "crates/core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# Opus and crypto are unusably slow without optimisation.
+[profile.dev.package."*"]
+opt-level = 2
